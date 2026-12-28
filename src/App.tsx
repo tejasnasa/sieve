@@ -1,3 +1,7 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { FormBuilder } from './builder/FormBuilder';
+import { getVisibleFieldIds } from './domain/conditions';
+import { CustomFields } from './expenses/CustomFields';
 import { Footer } from './layout/Footer';
 import { Hero } from './layout/Hero';
 import { LogoMark } from './layout/Logo';
@@ -7,15 +11,75 @@ import { StatStrip } from './layout/StatStrip';
 import { StorageBanner } from './layout/StorageBanner';
 import { TopBar } from './layout/TopBar';
 import { useLedger } from './state/useLedger';
+import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { Panel, PanelHeading } from './ui/Panel';
 import { Tag } from './ui/Tag';
+import { Toast } from './ui/Toast';
+import type { ToastTone } from './ui/Toast';
 import { CheckIcon } from './ui/icons';
+
+interface ToastState {
+  message: string;
+  tone: ToastTone;
+}
 
 export default function App() {
   const ledger = useLedger();
   const loading = ledger.status === 'loading';
   const totalMinor = ledger.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const [previewValues, setPreviewValues] = useState<Record<string, string>>({});
+  const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({});
+
+  const notify = useCallback((message: string, tone: ToastTone = 'info') => {
+    setToast({ message, tone });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handlePreviewChange = useCallback((fieldId: string, value: string) => {
+    setPreviewValues((prev) => ({ ...prev, [fieldId]: value }));
+    setPreviewErrors((prev) => {
+      if (!prev[fieldId]) return prev;
+      const next = { ...prev };
+      delete next[fieldId];
+      return next;
+    });
+  }, []);
+
+  const handleCheckPreview = useCallback(() => {
+    const visibleIds = getVisibleFieldIds(ledger.fields, previewValues);
+    const nextErrors: Record<string, string> = {};
+
+    for (const field of ledger.fields) {
+      if (!visibleIds.has(field.id)) continue;
+      if (field.required && (previewValues[field.id] ?? '').trim() === '') {
+        nextErrors[field.id] = `${field.label} is required.`;
+      }
+    }
+
+    setPreviewErrors(nextErrors);
+    if (Object.keys(nextErrors).length === 0) {
+      notify('All visible custom fields are valid.', 'success');
+    }
+  }, [ledger.fields, previewValues, notify]);
 
   return (
     <div className="site" id="top">
@@ -61,10 +125,12 @@ export default function App() {
                     </Tag>
                   }
                 />
-                <EmptyState
-                  icon={<LogoMark size={30} />}
-                  title="No custom fields yet"
-                  description="Add a field to capture the details your expenses need. Fields can be text, a number, a date, or a fixed list of options."
+                <FormBuilder
+                  fields={ledger.fields}
+                  onSaveField={ledger.saveField}
+                  onDeleteField={ledger.deleteField}
+                  onMoveField={ledger.moveField}
+                  onNotify={notify}
                 />
               </Panel>
 
@@ -79,11 +145,30 @@ export default function App() {
                   title="Expense form"
                   aside={<Tag tone="accent">New expense</Tag>}
                 />
-                <EmptyState
-                  icon={<LogoMark size={30} />}
-                  title="Ready for your first expense"
-                  description="Title, amount, payer, members, and your custom fields come together here — then every paisa is split and tracked."
-                />
+                {ledger.fields.length > 0 ? (
+                  <div className="custom-fields-preview">
+                    <p className="custom-fields-preview__note">
+                      Live preview of your custom fields and conditional rules.
+                    </p>
+                    <CustomFields
+                      fields={ledger.fields}
+                      values={previewValues}
+                      errors={previewErrors}
+                      onChange={handlePreviewChange}
+                    />
+                    <div className="builder__footer">
+                      <Button variant="ghost" size="sm" onClick={handleCheckPreview}>
+                        Check required fields
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <EmptyState
+                    icon={<LogoMark size={30} />}
+                    title="Ready for your first expense"
+                    description="Title, amount, payer, members, and your custom fields come together here — then every paisa is split and tracked."
+                  />
+                )}
               </Panel>
             </div>
           </section>
@@ -160,6 +245,12 @@ export default function App() {
       </main>
 
       <Footer />
+
+      <Toast
+        message={toast?.message ?? null}
+        tone={toast?.tone}
+        onDismiss={() => setToast(null)}
+      />
     </div>
   );
 }

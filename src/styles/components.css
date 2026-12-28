@@ -541,7 +541,216 @@ textarea.control {
 @media (prefers-reduced-motion: reduce) {
   .dialog[open],
   .toast,
-  .btn__spinner {
+  .btn__spinner,
+  .custom-fields__item {
     animation: none;
+  }
+}
+
+/* Form builder */
+
+.builder {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.field-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.field-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-deep);
+  transition: border-color var(--transition-fast);
+}
+
+.field-row:hover {
+  border-color: var(--border-strong);
+}
+
+.field-row__main {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.field-row__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.field-row__label {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.field-row__condition {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.field-row__actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 0.1rem;
+}
+
+.field-row__actions .icon-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.field-list__editor-item {
+  list-style: none;
+}
+
+.field-editor {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-deep);
+}
+
+.field-editor__heading {
+  color: var(--cyan);
+  font-family: var(--font-pixel);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.field-editor__fields {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.field-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
+.builder__footer {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--text);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  cursor: pointer;
+  user-select: none;
+}
+
+.checkbox {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.condition-editor {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.condition-editor__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.condition-editor__value {
+  grid-column: 1 / -1;
+}
+
+.dialog__list {
+  display: grid;
+  gap: 0.3rem;
+  padding-left: 1.2rem;
+  list-style: disc;
+  color: var(--text);
+}
+
+/* Custom fields */
+
+.custom-fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.custom-fields__item {
+  animation: rise 180ms var(--ease);
+}
+
+.custom-fields-preview {
+  display: grid;
+  gap: 1rem;
+}
+
+.custom-fields-preview__note {
+  color: var(--text-dim);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 520px) {
+  .field-row {
+    flex-direction: column;
+  }
+
+  .field-row__actions {
+    width: 100%;
+    justify-content: flex-end;
+    border-top: 1px solid var(--border);
+    padding-top: 0.45rem;
+  }
+
+  .condition-editor__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .field-row__actions .icon-btn {
+    width: 44px;
+    height: 44px;
   }
 }
