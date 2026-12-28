@@ -10,13 +10,13 @@ export function Hero({ onLoadSamples, loadingSamples = false }: HeroProps) {
   return (
     <section className="hero" aria-labelledby="hero-title">
       <div className="container hero__inner">
-        <p className="hero__eyebrow">
+        {/*<p className="hero__eyebrow">
           <span className="hero__prompt">&gt;</span>
           <span>sieve ledger --open</span>
           <span className="hero__caret" aria-hidden="true">
             _
           </span>
-        </p>
+        </p>*/}
 
         <h1 id="hero-title" className="hero__title">
           <span className="hero__title-line">Every expense,</span>
