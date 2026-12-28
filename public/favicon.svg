@@ -8,6 +8,7 @@
     <rect x="21" y="14" width="4" height="4" />
   </g>
   <rect x="14" y="14" width="4" height="4" fill="#f6339a" />
-  <rect x="10.5" y="21" width="3" height="3" fill="#53eafd" />
-  <rect x="18.5" y="21" width="3" height="3" fill="#53eafd" />
+  <rect x="14" y="21" width="4" height="4" fill="#53eafd" />
+  <rect x="9.5" y="26" width="3" height="3" fill="#fafafa" opacity="0.65" />
+  <rect x="19.5" y="27" width="2.5" height="2.5" fill="#fafafa" opacity="0.4" />
 </svg>
