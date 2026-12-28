@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BalancesPanel } from './balances/BalancesPanel';
+import { SettleUpPanel } from './balances/SettleUpPanel';
 import { FormBuilder } from './builder/FormBuilder';
-import { getVisibleFieldIds } from './domain/conditions';
-import { CustomFields } from './expenses/CustomFields';
+import { computeBalances, settleUp } from './domain/balances';
+import { ExpenseForm } from './expenses/ExpenseForm';
 import { Footer } from './layout/Footer';
 import { Hero } from './layout/Hero';
 import { LogoMark } from './layout/Logo';
@@ -11,13 +13,11 @@ import { StatStrip } from './layout/StatStrip';
 import { StorageBanner } from './layout/StorageBanner';
 import { TopBar } from './layout/TopBar';
 import { useLedger } from './state/useLedger';
-import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { Panel, PanelHeading } from './ui/Panel';
 import { Tag } from './ui/Tag';
 import { Toast } from './ui/Toast';
 import type { ToastTone } from './ui/Toast';
-import { CheckIcon } from './ui/icons';
 
 interface ToastState {
   message: string;
@@ -27,13 +27,29 @@ interface ToastState {
 export default function App() {
   const ledger = useLedger();
   const loading = ledger.status === 'loading';
-  const totalMinor = ledger.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const totalMinor = useMemo(
+    () => ledger.expenses.reduce((sum, expense) => sum + expense.amount, 0),
+    [ledger.expenses],
+  );
+
+  const balances = useMemo(
+    () => computeBalances(ledger.people, ledger.expenses),
+    [ledger.people, ledger.expenses],
+  );
+
+  const transfers = useMemo(() => settleUp(balances), [balances]);
+
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+  const editingExpense = useMemo(
+    () =>
+      editingExpenseId
+        ? ledger.expenses.find((expense) => expense.id === editingExpenseId) ?? null
+        : null,
+    [editingExpenseId, ledger.expenses],
+  );
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-
-  const [previewValues, setPreviewValues] = useState<Record<string, string>>({});
-  const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({});
 
   const notify = useCallback((message: string, tone: ToastTone = 'info') => {
     setToast({ message, tone });
@@ -53,33 +69,6 @@ export default function App() {
       }
     };
   }, []);
-
-  const handlePreviewChange = useCallback((fieldId: string, value: string) => {
-    setPreviewValues((prev) => ({ ...prev, [fieldId]: value }));
-    setPreviewErrors((prev) => {
-      if (!prev[fieldId]) return prev;
-      const next = { ...prev };
-      delete next[fieldId];
-      return next;
-    });
-  }, []);
-
-  const handleCheckPreview = useCallback(() => {
-    const visibleIds = getVisibleFieldIds(ledger.fields, previewValues);
-    const nextErrors: Record<string, string> = {};
-
-    for (const field of ledger.fields) {
-      if (!visibleIds.has(field.id)) continue;
-      if (field.required && (previewValues[field.id] ?? '').trim() === '') {
-        nextErrors[field.id] = `${field.label} is required.`;
-      }
-    }
-
-    setPreviewErrors(nextErrors);
-    if (Object.keys(nextErrors).length === 0) {
-      notify('All visible custom fields are valid.', 'success');
-    }
-  }, [ledger.fields, previewValues, notify]);
 
   return (
     <div className="site" id="top">
@@ -143,32 +132,20 @@ export default function App() {
                 <PanelHeading
                   id="expense-form-heading"
                   title="Expense form"
-                  aside={<Tag tone="accent">New expense</Tag>}
+                  aside={
+                    <Tag tone={editingExpense ? 'cyan' : 'accent'}>
+                      {editingExpense ? 'Editing' : 'New expense'}
+                    </Tag>
+                  }
                 />
-                {ledger.fields.length > 0 ? (
-                  <div className="custom-fields-preview">
-                    <p className="custom-fields-preview__note">
-                      Live preview of your custom fields and conditional rules.
-                    </p>
-                    <CustomFields
-                      fields={ledger.fields}
-                      values={previewValues}
-                      errors={previewErrors}
-                      onChange={handlePreviewChange}
-                    />
-                    <div className="builder__footer">
-                      <Button variant="ghost" size="sm" onClick={handleCheckPreview}>
-                        Check required fields
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <EmptyState
-                    icon={<LogoMark size={30} />}
-                    title="Ready for your first expense"
-                    description="Title, amount, payer, members, and your custom fields come together here — then every paisa is split and tracked."
-                  />
-                )}
+                <ExpenseForm
+                  people={ledger.people}
+                  fields={ledger.fields}
+                  editingExpense={editingExpense}
+                  onSaveExpense={ledger.saveExpense}
+                  onCancelEdit={() => setEditingExpenseId(null)}
+                  onNotify={notify}
+                />
               </Panel>
             </div>
           </section>
@@ -179,7 +156,7 @@ export default function App() {
               label="Split"
               headingId="split-heading"
               title="Follow every rupee."
-              description="See who paid, who owes, and the shortest way to square up. Balances read the final shares, so equal, percentage, and exact splits settle the same way."
+              description="See who paid, who owes, and up to n − 1 payments to square up. Balances read the final shares, so equal, percentage, and exact splits settle the same way."
             />
 
             <div className="section-grid section-grid--balances">
@@ -193,10 +170,14 @@ export default function App() {
                     </Tag>
                   }
                 />
-                <EmptyState
-                  icon={<LogoMark size={30} />}
-                  title="No balances yet"
-                  description="Balances appear here as soon as you log an expense. Each person's paid, share, and net will line up in one compact table."
+                <BalancesPanel
+                  people={ledger.people}
+                  balances={balances}
+                  hasExpenses={ledger.expenses.length > 0}
+                  onAddPerson={ledger.addPerson}
+                  onRenamePerson={ledger.renamePerson}
+                  onRemovePerson={ledger.removePerson}
+                  onNotify={notify}
                 />
               </Panel>
 
@@ -204,13 +185,14 @@ export default function App() {
                 <PanelHeading
                   id="settle-up-heading"
                   title="Settle up"
-                  aside={<Tag tone="cyan">0 transfers</Tag>}
+                  aside={
+                    <Tag tone="cyan">
+                      {transfers.length}{' '}
+                      {transfers.length === 1 ? 'payment' : 'payments'}
+                    </Tag>
+                  }
                 />
-                <EmptyState
-                  icon={<CheckIcon size={22} />}
-                  title="Everyone is square"
-                  description="When balances need settling, the shortest set of payments shows up here, largest debts first."
-                />
+                <SettleUpPanel people={ledger.people} transfers={transfers} />
               </Panel>
             </div>
           </section>
