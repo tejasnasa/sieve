@@ -44,3 +44,9 @@ export interface Expense {
   custom: Record<string, CustomValue>;
   createdAt: number;
 }
+
+export interface WorkspaceMeta {
+  version: 1;
+  fields: CustomField[];
+  people: Person[];
+}
