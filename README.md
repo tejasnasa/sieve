@@ -1,5 +1,7 @@
 # Sieve
 
+**Live:** [sieve-tejasnasa.vercel.app](https://sieve-tejasnasa.vercel.app/)
+
 Sieve is a local-first expense manager built with React, TypeScript, Vite, plain CSS, and IndexedDB. It lets you design your own expense form with conditional fields, split bills to the last paisa, and search or sort 10,000 rows in a single scrollable table without pagination.
 
 There is no backend, login, analytics, or external component library. Everything stays in your browser.
