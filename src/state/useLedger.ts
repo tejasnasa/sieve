@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createFirstRunWorkspace, WORKSPACE_VERSION } from '../domain/defaults';
+import {
+  createDefaultPeople,
+  createFirstRunWorkspace,
+  WORKSPACE_VERSION,
+} from '../domain/defaults';
 import { createId } from '../domain/ids';
+import { generateSampleExpenses } from '../domain/samples';
 import type { CustomField, Expense, Person, WorkspaceMeta } from '../domain/types';
 import type { FieldErrors } from '../domain/validate';
 import {
+  addExpenses as storeExpenses,
   clearAll as clearStoredData,
   deleteExpense as deleteStoredExpense,
   loadWorkspace,
@@ -38,6 +44,13 @@ export type SaveFieldResult =
   | { ok: true; field: CustomField }
   | { ok: false; errors: FieldErrors; error?: string };
 
+export const DEFAULT_SAMPLE_COUNT = 10_000;
+
+export interface LoadSamplesResult {
+  added: number;
+  createdRoster: boolean;
+}
+
 export interface Ledger extends LedgerState {
   addPerson: (name: string) => PersonActionResult;
   renamePerson: (personId: string, name: string) => SimpleActionResult;
@@ -49,6 +62,7 @@ export interface Ledger extends LedgerState {
   moveField: (fieldId: string, direction: 'up' | 'down') => boolean;
   saveExpense: (expense: Expense) => void;
   removeExpense: (expenseId: string) => boolean;
+  loadSamples: (count?: number) => Promise<LoadSamplesResult>;
   clearAll: () => Promise<void>;
   dismissStorageError: () => void;
 }
@@ -286,6 +300,51 @@ export function useLedger(): Ledger {
     [commit, reportWriteFailure],
   );
 
+  const loadSamples = useCallback(
+    async (count = DEFAULT_SAMPLE_COUNT): Promise<LoadSamplesResult> => {
+      const current = stateRef.current;
+      if (current.status !== 'ready') {
+        throw new Error('The ledger is still loading.');
+      }
+
+      const createdRoster = current.people.length === 0;
+      const people = createdRoster ? createDefaultPeople() : current.people;
+      const samples = generateSampleExpenses({
+        count,
+        seed: 1337,
+        people,
+        fields: current.fields,
+        now: Date.now(),
+      });
+
+      const metaToSave: WorkspaceMeta | undefined = createdRoster
+        ? {
+            version: WORKSPACE_VERSION,
+            fields: current.fields,
+            people,
+          }
+        : undefined;
+
+      try {
+        await storeExpenses(samples, metaToSave);
+      } catch (error) {
+        setStorageError(WRITE_ERROR);
+        throw error;
+      }
+
+      const latest = stateRef.current;
+      commit({
+        ...latest,
+        people: createdRoster ? people : latest.people,
+        expenses: [...latest.expenses, ...samples],
+        storageError: null,
+      });
+
+      return { added: samples.length, createdRoster };
+    },
+    [commit, setStorageError],
+  );
+
   const clearAll = useCallback(async (): Promise<void> => {
     if (stateRef.current.status !== 'ready') {
       throw new Error('The ledger is still loading.');
@@ -322,6 +381,7 @@ export function useLedger(): Ledger {
     moveField,
     saveExpense,
     removeExpense,
+    loadSamples,
     clearAll,
     dismissStorageError,
   };

@@ -3,17 +3,18 @@ import { BalancesPanel } from './balances/BalancesPanel';
 import { SettleUpPanel } from './balances/SettleUpPanel';
 import { FormBuilder } from './builder/FormBuilder';
 import { computeBalances, settleUp } from './domain/balances';
+import type { Expense } from './domain/types';
 import { ExpenseForm } from './expenses/ExpenseForm';
+import { ExpenseTable } from './expenses/ExpenseTable';
 import { Footer } from './layout/Footer';
 import { Hero } from './layout/Hero';
-import { LogoMark } from './layout/Logo';
 import { MeshBackdrop } from './layout/MeshBackdrop';
 import { SectionHeader } from './layout/SectionHeader';
 import { StatStrip } from './layout/StatStrip';
 import { StorageBanner } from './layout/StorageBanner';
 import { TopBar } from './layout/TopBar';
-import { useLedger } from './state/useLedger';
-import { EmptyState } from './ui/EmptyState';
+import { DEFAULT_SAMPLE_COUNT, useLedger } from './state/useLedger';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Panel, PanelHeading } from './ui/Panel';
 import { Tag } from './ui/Tag';
 import { Toast } from './ui/Toast';
@@ -23,6 +24,8 @@ interface ToastState {
   message: string;
   tone: ToastTone;
 }
+
+const numberFormatter = new Intl.NumberFormat('en-IN');
 
 export default function App() {
   const ledger = useLedger();
@@ -48,6 +51,13 @@ export default function App() {
     [editingExpenseId, ledger.expenses],
   );
 
+  const [tableResetSignal, setTableResetSignal] = useState(0);
+  const [loadingSamples, setLoadingSamples] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [samplesConfirmOpen, setSamplesConfirmOpen] = useState(false);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [pendingDeleteExpense, setPendingDeleteExpense] = useState<Expense | null>(null);
+
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -70,6 +80,89 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (editingExpenseId && !ledger.expenses.some((expense) => expense.id === editingExpenseId)) {
+      setEditingExpenseId(null);
+    }
+  }, [editingExpenseId, ledger.expenses]);
+
+  const runLoadSamples = useCallback(async () => {
+    setLoadingSamples(true);
+    try {
+      const result = await ledger.loadSamples(DEFAULT_SAMPLE_COUNT);
+      setSamplesConfirmOpen(false);
+      setTableResetSignal((value) => value + 1);
+      const rosterNote = result.createdRoster ? ' and created a sample roster' : '';
+      notify(
+        `Loaded ${numberFormatter.format(result.added)} sample expenses${rosterNote}.`,
+        'success',
+      );
+    } catch {
+      setSamplesConfirmOpen(false);
+      notify('Could not load sample expenses in this browser.', 'danger');
+    } finally {
+      setLoadingSamples(false);
+    }
+  }, [ledger, notify]);
+
+  const handleRequestLoadSamples = useCallback(() => {
+    if (loadingSamples || clearingAll || loading) return;
+    if (ledger.expenses.length > 0) {
+      setSamplesConfirmOpen(true);
+      return;
+    }
+    void runLoadSamples();
+  }, [loadingSamples, clearingAll, loading, ledger.expenses.length, runLoadSamples]);
+
+  const handleConfirmClearAll = useCallback(async () => {
+    setClearingAll(true);
+    try {
+      await ledger.clearAll();
+      setClearConfirmOpen(false);
+      setEditingExpenseId(null);
+      setPendingDeleteExpense(null);
+      setTableResetSignal((value) => value + 1);
+      notify('Cleared all expenses, custom fields, and people.', 'info');
+    } catch {
+      setClearConfirmOpen(false);
+      notify('Could not clear saved data in this browser.', 'danger');
+    } finally {
+      setClearingAll(false);
+    }
+  }, [ledger, notify]);
+
+  const handleConfirmDeleteExpense = useCallback(() => {
+    if (!pendingDeleteExpense) return;
+    const removed = ledger.removeExpense(pendingDeleteExpense.id);
+    if (removed) {
+      if (editingExpenseId === pendingDeleteExpense.id) {
+        setEditingExpenseId(null);
+      }
+      notify(`Deleted "${pendingDeleteExpense.title}".`, 'info');
+    }
+    setPendingDeleteExpense(null);
+  }, [pendingDeleteExpense, ledger, editingExpenseId, notify]);
+
+  const handleEditExpense = useCallback((expenseId: string) => {
+    setEditingExpenseId(expenseId);
+  }, []);
+
+  const handleRequestDeleteExpense = useCallback((expense: Expense) => {
+    setPendingDeleteExpense(expense);
+  }, []);
+
+  const handleRequestClearAll = useCallback(() => {
+    if (loadingSamples || clearingAll || loading) return;
+    setClearConfirmOpen(true);
+  }, [loadingSamples, clearingAll, loading]);
+
+  const handleCancelEdit = useCallback(() => {
+    setEditingExpenseId(null);
+  }, []);
+
+  const hasAnyData =
+    ledger.expenses.length > 0 || ledger.fields.length > 0 || ledger.people.length > 0;
+
   return (
     <div className="site" id="top">
       <a className="skip-link" href="#main">
@@ -81,7 +174,10 @@ export default function App() {
       <StorageBanner error={ledger.storageError} onDismiss={ledger.dismissStorageError} />
 
       <main id="main" tabIndex={-1}>
-        <Hero />
+        <Hero
+          onLoadSamples={loading ? undefined : handleRequestLoadSamples}
+          loadingSamples={loadingSamples}
+        />
 
         <div className="container">
           <StatStrip
@@ -143,7 +239,7 @@ export default function App() {
                   fields={ledger.fields}
                   editingExpense={editingExpense}
                   onSaveExpense={ledger.saveExpense}
-                  onCancelEdit={() => setEditingExpenseId(null)}
+                  onCancelEdit={handleCancelEdit}
                   onNotify={notify}
                 />
               </Panel>
@@ -212,14 +308,24 @@ export default function App() {
                 title="Ledger"
                 aside={
                   <Tag tone="cyan">
-                    {ledger.expenses.length} {ledger.expenses.length === 1 ? 'row' : 'rows'}
+                    {numberFormatter.format(ledger.expenses.length)}{' '}
+                    {ledger.expenses.length === 1 ? 'row' : 'rows'}
                   </Tag>
                 }
               />
-              <EmptyState
-                icon={<LogoMark size={30} />}
-                title="No expenses to sift yet"
-                description="Log an expense above, or load the 10,000-row sample to see search and sorting work without a single page turn."
+              <ExpenseTable
+                expenses={ledger.expenses}
+                people={ledger.people}
+                fields={ledger.fields}
+                activeExpenseId={editingExpenseId}
+                resetSignal={tableResetSignal}
+                loadingSamples={loadingSamples}
+                clearingAll={clearingAll}
+                hasAnyData={hasAnyData}
+                onEditExpense={handleEditExpense}
+                onRequestDeleteExpense={handleRequestDeleteExpense}
+                onRequestLoadSamples={handleRequestLoadSamples}
+                onRequestClearAll={handleRequestClearAll}
               />
             </Panel>
           </section>
@@ -227,6 +333,41 @@ export default function App() {
       </main>
 
       <Footer />
+
+      <ConfirmDialog
+        open={samplesConfirmOpen}
+        title="Load 10,000 sample expenses?"
+        description={`Add 10,000 sample expenses to the ${numberFormatter.format(ledger.expenses.length)} already here? Nothing existing will be replaced.`}
+        confirmLabel="Add 10,000 samples"
+        loading={loadingSamples}
+        onConfirm={() => void runLoadSamples()}
+        onClose={() => setSamplesConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        title="Clear all data?"
+        description={`This permanently removes ${numberFormatter.format(ledger.expenses.length)} ${ledger.expenses.length === 1 ? 'expense' : 'expenses'}, ${numberFormatter.format(ledger.fields.length)} custom ${ledger.fields.length === 1 ? 'field' : 'fields'}, and ${numberFormatter.format(ledger.people.length)} ${ledger.people.length === 1 ? 'person' : 'people'} from this browser.`}
+        confirmLabel="Clear all data"
+        tone="danger"
+        loading={clearingAll}
+        onConfirm={() => void handleConfirmClearAll()}
+        onClose={() => setClearConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteExpense !== null}
+        title="Delete expense?"
+        description={
+          pendingDeleteExpense
+            ? `Delete "${pendingDeleteExpense.title}" from the ledger? Balances and settle-up payments will update immediately.`
+            : undefined
+        }
+        confirmLabel="Delete expense"
+        tone="danger"
+        onConfirm={handleConfirmDeleteExpense}
+        onClose={() => setPendingDeleteExpense(null)}
+      />
 
       <Toast
         message={toast?.message ?? null}
